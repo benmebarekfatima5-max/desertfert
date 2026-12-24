@@ -95,3 +95,169 @@ export function computeSarMmolc(
   if (denominator === 0) return null;
   return na / denominator;
 }
+
+// ---------------------------------------------------------------------------
+// C8 — nutrient form alignment (docs/08 §2, §4)
+// ---------------------------------------------------------------------------
+// Convert an amount or percentage between elemental and oxide forms before
+// product quantity arithmetic. N is elemental in both, so only identity is
+// allowed for N. Unsupported pairs throw (never guessed).
+export type NutrientForm = "N" | "P" | "P2O5" | "K" | "K2O";
+
+export function alignNutrientAmount(
+  amount: number,
+  fromForm: NutrientForm,
+  toForm: NutrientForm,
+): number {
+  assertFiniteNonNegative(amount, "amount");
+  if (fromForm === toForm) return amount;
+  if ((fromForm === "P" || fromForm === "P2O5") && (toForm === "P" || toForm === "P2O5")) {
+    return fromForm === "P" ? pToP2o5(amount) : p2o5ToP(amount);
+  }
+  if ((fromForm === "K" || fromForm === "K2O") && (toForm === "K" || toForm === "K2O")) {
+    return fromForm === "K" ? kToK2o(amount) : k2oToK(amount);
+  }
+  throw new ValidationError(`No nutrient conversion from ${fromForm} to ${toForm}`);
+}
+
+// ---------------------------------------------------------------------------
+// C9 — per-hectare <-> per-palm conversion using the plot's RECORDED area and
+// palm count (docs/08 §2, §4). No default density is ever assumed; missing or
+// invalid plot data returns an explicit refusal with a reason.
+// ---------------------------------------------------------------------------
+export type BasisConversionResult =
+  | { ok: true; value: number }
+  | {
+      ok: false;
+      reason: "MISSING_AREA" | "MISSING_PALM_COUNT" | "INVALID_AREA" | "INVALID_PALM_COUNT";
+    };
+
+type PlotBasisCheck =
+  | { ok: false; reason: "MISSING_AREA" | "MISSING_PALM_COUNT" | "INVALID_AREA" | "INVALID_PALM_COUNT" }
+  | { ok: true; areaHa: number; palmCount: number };
+
+function checkPlotBasis(
+  amount: number,
+  amountName: string,
+  areaHa: number | null | undefined,
+  palmCount: number | null | undefined,
+): PlotBasisCheck {
+  assertFiniteNonNegative(amount, amountName);
+  if (areaHa === null || areaHa === undefined) return { ok: false, reason: "MISSING_AREA" };
+  if (palmCount === null || palmCount === undefined) return { ok: false, reason: "MISSING_PALM_COUNT" };
+  if (!Number.isFinite(areaHa) || areaHa <= 0) return { ok: false, reason: "INVALID_AREA" };
+  if (!Number.isFinite(palmCount) || palmCount <= 0) return { ok: false, reason: "INVALID_PALM_COUNT" };
+  return { ok: true, areaHa, palmCount };
+}
+
+export function perHaToPerPalm(
+  amountPerHa: number,
+  areaHa: number | null | undefined,
+  palmCount: number | null | undefined,
+): BasisConversionResult {
+  const check = checkPlotBasis(amountPerHa, "amountPerHa", areaHa, palmCount);
+  if (!check.ok) return check;
+  return { ok: true, value: (amountPerHa * check.areaHa) / check.palmCount };
+}
+
+export function perPalmToPerHa(
+  amountPerPalm: number,
+  areaHa: number | null | undefined,
+  palmCount: number | null | undefined,
+): BasisConversionResult {
+  const check = checkPlotBasis(amountPerPalm, "amountPerPalm", areaHa, palmCount);
+  if (!check.ok) return check;
+  return { ok: true, value: (amountPerPalm * check.palmCount) / check.areaHa };
+}
+
+// ---------------------------------------------------------------------------
+// C11 — unit-guarded SAR entry point (docs/08 §3, §4).
+// Computes only when Na, Ca and Mg are present and each is in a compatible
+// unit: mmolc/L or meq/L directly, or mg/L with the recorded equivalent
+// weight (doc 08 constants). Any other unit is refused with a reason.
+// ---------------------------------------------------------------------------
+export interface SarUnitInput {
+  value: number | null | undefined;
+  unit: string | null | undefined;
+  status?: string | null;
+}
+
+export interface SarIonProvenance {
+  ion: "Na" | "Ca" | "Mg";
+  value: number;
+  unit: string;
+  mmolc: number;
+  conversion: "NONE_MMOLC" | "NONE_MEQ" | "MG_L_TO_MMOLC";
+  equivalentWeight: number | null;
+}
+
+export type SarUnitResult =
+  | { ok: true; value: number; status: "MEASURED" | "ESTIMATED"; inputs: SarIonProvenance[] }
+  | {
+      ok: false;
+      reason: "MISSING_ION" | "INCOMPATIBLE_UNITS" | "ZERO_DIVISOR";
+      ions: string[];
+    };
+
+export function sarInputToMmolc(
+  ion: "NA" | "CA" | "MG",
+  value: number,
+  unit: string | null | undefined,
+): number | null {
+  if (!unit) return null;
+  if (unit === "mmolc/L" || unit === "meq/L") return value;
+  if (unit === "mg/L") return value / EQUIVALENT_WEIGHTS[ion];
+  return null;
+}
+
+export function computeSarWithUnits(
+  na: SarUnitInput,
+  ca: SarUnitInput,
+  mg: SarUnitInput,
+): SarUnitResult {
+  const inputs: Array<[string, "NA" | "CA" | "MG", SarUnitInput]> = [
+    ["Na", "NA", na],
+    ["Ca", "CA", ca],
+    ["Mg", "MG", mg],
+  ];
+  const missing: string[] = [];
+  for (const [name, , input] of inputs) {
+    if (input.value === null || input.value === undefined || input.status === "MISSING") {
+      missing.push(name);
+      continue;
+    }
+    assertFiniteNonNegative(input.value, name);
+  }
+  if (missing.length > 0) return { ok: false, reason: "MISSING_ION", ions: missing };
+
+  const incompatible: string[] = [];
+  const mmolc: Record<string, number> = {};
+  const provenance: SarIonProvenance[] = [];
+  for (const [name, key, input] of inputs) {
+    const converted = sarInputToMmolc(key, input.value as number, input.unit);
+    if (converted === null) {
+      incompatible.push(name);
+      continue;
+    }
+    mmolc[name] = converted;
+    const unit = input.unit as string;
+    provenance.push({
+      ion: name as SarIonProvenance["ion"],
+      value: input.value as number,
+      unit,
+      mmolc: converted,
+      conversion:
+        unit === "mg/L" ? "MG_L_TO_MMOLC" : unit === "meq/L" ? "NONE_MEQ" : "NONE_MMOLC",
+      equivalentWeight: unit === "mg/L" ? EQUIVALENT_WEIGHTS[key] : null,
+    });
+  }
+  if (incompatible.length > 0) return { ok: false, reason: "INCOMPATIBLE_UNITS", ions: incompatible };
+
+  const value = computeSarMmolc(mmolc.Na, mmolc.Ca, mmolc.Mg);
+  if (value === null) return { ok: false, reason: "ZERO_DIVISOR", ions: ["Ca", "Mg"] };
+
+  const allMeasured = inputs.every(
+    ([, , input]) => input.status === null || input.status === undefined || input.status === "MEASURED",
+  );
+  return { ok: true, value, status: allMeasured ? "MEASURED" : "ESTIMATED", inputs: provenance };
+}
