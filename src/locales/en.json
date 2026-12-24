@@ -86,6 +86,7 @@
     "empty": "No plots in this farm yet.",
     "name": "Plot name or identifier",
     "areaHa": "Area (ha)",
+    "palmCount": "Recorded palm count",
     "soilTexture": "Soil texture",
     "irrigationMethod": "Irrigation method",
     "irrigationFrequency": "Irrigation frequency (times/week)",

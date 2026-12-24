@@ -81,10 +81,29 @@ describe("farms: CRUD + ownership isolation", () => {
 describe("plots + parent-farm validation", () => {
   it("creates a plot under an owned farm", async () => {
     const plot = await svc.createPlot(userA.id, farmId, {
-      name: "Plot 1", areaHa: 5, irrigationMethod: "DRIP", productionStatus: "UNKNOWN",
+      name: "Plot 1", areaHa: 5, palmCount: 120, irrigationMethod: "DRIP", productionStatus: "UNKNOWN",
     });
     plotId = plot.id;
     expect(plot.farmId).toBe(farmId);
+    expect(plot.palmCount).toBe(120);
+  });
+
+  it("records and updates the recorded palm count", async () => {
+    const updated = await svc.updatePlot(userA.id, plotId, {
+      name: "Plot 1", areaHa: 5, palmCount: 100, irrigationMethod: "DRIP", productionStatus: "UNKNOWN",
+    });
+    expect(updated.palmCount).toBe(100);
+  });
+
+  it("accepts a missing palm count and rejects invalid palm counts", async () => {
+    const plot = await svc.createPlot(userA.id, farmId, {
+      name: "Plot no count", irrigationMethod: "DRIP", productionStatus: "UNKNOWN",
+    });
+    expect(plot.palmCount).toBeNull();
+    await svc.deletePlot(userA.id, plot.id);
+    expect(() => plotSchema.parse({ name: "P", palmCount: -1 })).toThrow();
+    expect(() => plotSchema.parse({ name: "P", palmCount: 1.5 })).toThrow();
+    expect(() => plotSchema.parse({ name: "P", palmCount: 0 })).not.toThrow();
   });
 
   it("rejects plot creation under another user's farm", async () => {

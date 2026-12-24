@@ -148,6 +148,7 @@ export function FarmForm({
 // ---------------- Plots ----------------
 export type PlotValues = {
   name: string; cultivarId?: string | null; areaHa?: number | null;
+  palmCount?: number | null;
   soilTextureClass?: string | null; irrigationMethod?: string;
   irrigationFrequencyPerWeek?: number | null; plantingDensityPerHa?: number | null;
   plantingDensityStatus?: string; notes?: string | null;
@@ -175,7 +176,8 @@ export function PlotForm({
         try {
           const r = await callApi(endpoint, method, {
             name: String(f.get("name") ?? ""), cultivarId: sel(f, "cultivarId"),
-            areaHa: num(f, "areaHa"), soilTextureClass: str(f, "soilTextureClass"),
+            areaHa: num(f, "areaHa"), palmCount: num(f, "palmCount"),
+            soilTextureClass: str(f, "soilTextureClass"),
             irrigationMethod: String(f.get("irrigationMethod") ?? "UNKNOWN"),
             irrigationFrequencyPerWeek: num(f, "irrigationFrequencyPerWeek"),
             plantingDensityPerHa: num(f, "plantingDensityPerHa"),
@@ -190,6 +192,7 @@ export function PlotForm({
       <label className="field"><span>{labels.name}</span><input name="name" required defaultValue={values?.name ?? ""} /></label>
       <CultivarSelect label={labels.cultivar} options={cultivarOptions} defaultValue={values?.cultivarId} noneLabel={noneLabel} />
       <label className="field"><span>{labels.areaHa}</span><input name="areaHa" type="number" step="any" min="0" dir="ltr" defaultValue={values?.areaHa ?? ""} /></label>
+      <label className="field"><span>{labels.palmCount}</span><input name="palmCount" type="number" step="1" min="0" dir="ltr" defaultValue={values?.palmCount ?? ""} /></label>
       <label className="field"><span>{labels.soilTexture}</span><input name="soilTextureClass" defaultValue={values?.soilTextureClass ?? ""} /></label>
       <label className="field">
         <span>{labels.irrigationMethod}</span>

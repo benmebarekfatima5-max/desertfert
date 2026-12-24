@@ -33,6 +33,7 @@ export default async function PlotDetailsPage({
           <Link href={`/${locale}/farms/${plot.farmId}`}>{plot.farm.name}</Link>
         </p>
         <p>{dict.plots.areaHa}: <bdi dir="ltr">{plot.areaHa ?? "—"}</bdi></p>
+        <p>{dict.plots.palmCount}: <bdi dir="ltr">{plot.palmCount ?? "—"}</bdi></p>
         <p>{dict.common.cultivar}: {cultivarLabel}</p>
         <p>{dict.plots.soilTexture}: {plot.soilTextureClass ?? "—"}</p>
         <p>

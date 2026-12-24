@@ -16,6 +16,7 @@ export default async function EditPlotPage({
 
   const labels = {
     name: dict.plots.name, cultivar: dict.common.cultivar, areaHa: dict.plots.areaHa,
+    palmCount: dict.plots.palmCount,
     soilTexture: dict.plots.soilTexture, irrigationMethod: dict.plots.irrigationMethod,
     irrigationFrequency: dict.plots.irrigationFrequency,
     plantingDensity: dict.plots.plantingDensity, densityStatus: dict.plots.densityStatus,
@@ -32,6 +33,7 @@ export default async function EditPlotPage({
           messages={messagesFor(dict, ["cultivar.invalid"])}
           values={{
             name: plot.name, cultivarId: plot.cultivarId, areaHa: plot.areaHa,
+            palmCount: plot.palmCount,
             soilTextureClass: plot.soilTextureClass, irrigationMethod: plot.irrigationMethod,
             irrigationFrequencyPerWeek: plot.irrigationFrequencyPerWeek,
             plantingDensityPerHa: plot.plantingDensityPerHa,

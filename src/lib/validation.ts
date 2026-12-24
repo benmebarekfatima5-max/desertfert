@@ -62,6 +62,7 @@ export const plotSchema = z.object({
   name: z.string().trim().min(1).max(160),
   cultivarId: z.string().min(1).nullable().optional(),
   areaHa: z.number().positive().max(1_000_000).nullable().optional(),
+  palmCount: z.number().int().min(0).max(10_000_000).nullable().optional(),
   soilTextureClass: optionalText(80),
   irrigationMethod: z.enum(IRRIGATION_METHODS).default("UNKNOWN"),
   irrigationFrequencyPerWeek: z.number().min(0).max(366).nullable().optional(),
