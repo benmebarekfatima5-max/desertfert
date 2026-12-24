@@ -1,0 +1,20 @@
+# dependencies
+node_modules/
+.next/
+
+# env / secrets
+.env
+.env.local
+.env.*.local
+
+# database (local SQLite)
+*.db
+*.db-journal
+prisma/dev.db*
+
+# uploads (lab attachments)
+uploads/
+
+# misc
+*.log
+.DS_Store

@@ -1,0 +1,551 @@
+// DesertFert 360 — Prisma schema (Phase 2 spec: docs/02-database.md)
+// SQLite locally; PostgreSQL-ready: text IDs, UTC timestamps, String enums
+// (Prisma enums are not portable to SQLite, so status/role fields are
+// validated strings enforced in the service layer with zod).
+// Laboratory measurements are nullable Floats, each paired with a
+// measurement-status field: MEASURED | ESTIMATED | MISSING | ASSUMED.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id               String    @id @default(cuid())
+  name             String
+  email            String    @unique
+  passwordHash     String
+  role             String    @default("FARMER") // FARMER | TECHNICIAN | ADMIN
+  preferredLocale  String    @default("ar") // ar | en (fr reserved, docs/10)
+  phone            String?
+  farmName         String?
+  location         String?
+  farmSizeHa       Float?
+  isActive         Boolean   @default(true)
+  lastLoginAt      DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  farms          Farm[]
+  verifiedCultivars Cultivar[]
+  sessions       Session[]
+  generatedPlans FertilizationPlan[]
+  attachments    LabAttachment[]
+  verifiedFerts  Fertilizer[]
+  auditLogs      AuditLog[]
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+}
+
+model Farm {
+  id          String   @id @default(cuid())
+  ownerId     String
+  owner       User     @relation(fields: [ownerId], references: [id], onDelete: Restrict)
+  name        String
+  description String?
+  location    String?
+  wilaya      String?
+  commune     String?
+  geoLat      Float?
+  geoLong     Float?
+  sizeHa      Float?
+  notes       String?
+  isActive   Boolean  @default(true)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  plots Plot[]
+
+  @@index([ownerId])
+}
+
+model CropModule {
+  id            String @id @default(cuid())
+  code          String @unique // e.g. "date-palm" (only active module in v1)
+  nameEn        String
+  nameAr        String
+  isActive      Boolean @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  cultivars    Cultivar[]
+  plots        Plot[]
+  requirements NutrientRequirement[]
+  rules        RecommendationRule[]
+  plans        FertilizationPlan[]
+}
+
+model Cultivar {
+  id                 String     @id @default(cuid())
+  cropModuleId       String
+  cropModule         CropModule @relation(fields: [cropModuleId], references: [id], onDelete: Restrict)
+  scientificName     String     @default("Phoenix dactylifera L.")
+  nameAr             String?
+  nameEn             String?
+  localNames         String?
+  description        String?
+  origin             String?
+  sourceNote         String?
+  verificationStatus String     @default("UNVERIFIED") // UNVERIFIED|VERIFIED|REJECTED
+  verifiedById       String?
+  verifiedBy         User?      @relation(fields: [verifiedById], references: [id], onDelete: SetNull)
+  verifiedAt         DateTime?
+  notes              String?
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  plots      Plot[]
+  palms      DatePalm[]
+  palmGroups PalmGroup[]
+
+  @@index([cropModuleId])
+}
+
+model Plot {
+  id                        String     @id @default(cuid())
+  farmId                    String
+  farm                      Farm       @relation(fields: [farmId], references: [id], onDelete: Restrict)
+  cropModuleId              String
+  cropModule                CropModule @relation(fields: [cropModuleId], references: [id], onDelete: Restrict)
+  cultivarId                String?
+  cultivar                  Cultivar?  @relation(fields: [cultivarId], references: [id], onDelete: SetNull)
+  name                      String
+  areaHa                    Float?
+  palmCount                 Int?
+  plantingDensityPerHa      Float?
+  plantingDensityStatus     String     @default("MISSING")
+  irrigationMethod          String     @default("UNKNOWN") // BASIN|DRIP|SPRINKLER|OTHER|UNKNOWN
+  irrigationFrequencyPerWeek Float?
+  soilTextureClass          String?
+  productionStatus          String     @default("UNKNOWN")
+  location                  String?
+  notes                     String?
+  isActive                  Boolean    @default(true)
+  createdAt                 DateTime   @default(now())
+  updatedAt                 DateTime   @updatedAt
+
+  palmGroups    PalmGroup[]
+  palms         DatePalm[]
+  soilAnalyses  SoilAnalysis[]
+  waterAnalyses WaterAnalysis[]
+  plans         FertilizationPlan[]
+
+  @@index([farmId])
+}
+
+model PalmGroup {
+  id         String    @id @default(cuid())
+  plotId     String
+  plot       Plot      @relation(fields: [plotId], references: [id], onDelete: Cascade)
+  cultivarId String?
+  cultivar   Cultivar? @relation(fields: [cultivarId], references: [id], onDelete: SetNull)
+  label      String
+  count      Int?
+  ageYears   Float?
+  ageStatus  String    @default("MISSING")
+  plantingDate DateTime?
+  notes      String?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  palms DatePalm[]
+
+  @@index([plotId])
+}
+
+model DatePalm {
+  id         String     @id @default(cuid())
+  plotId     String
+  plot       Plot       @relation(fields: [plotId], references: [id], onDelete: Cascade)
+  groupId    String?
+  group      PalmGroup? @relation(fields: [groupId], references: [id], onDelete: SetNull)
+  cultivarId String?
+  cultivar   Cultivar?  @relation(fields: [cultivarId], references: [id], onDelete: SetNull)
+  label      String
+  ageYears   Float?
+  ageStatus  String     @default("MISSING") // MEASURED|ESTIMATED|MISSING|ASSUMED
+  plantingDate DateTime?
+  healthStatus String   @default("UNKNOWN") // user-observed only, NOT a diagnosis:
+  // UNKNOWN|APPARENTLY_HEALTHY|SHOWING_STRESS|SHOWING_DISEASE_SIGNS|DEAD|OTHER
+  productionStatus String @default("UNKNOWN") // UNKNOWN|JUVENILE|PRODUCING|NON_PRODUCING
+  healthNotes String?
+  createdAt  DateTime   @default(now())
+  updatedAt  DateTime   @updatedAt
+
+  @@index([plotId])
+  @@index([groupId])
+}
+
+model SoilAnalysis {
+  id                 String   @id @default(cuid())
+  plotId             String
+  plot               Plot     @relation(fields: [plotId], references: [id], onDelete: Restrict)
+  sampledAt          DateTime
+  labName            String?
+  reportRef          String?
+  supersedesId       String?
+  supersedes         SoilAnalysis? @relation("SoilSupersedes", fields: [supersedesId], references: [id])
+  supersededBy       SoilAnalysis[] @relation("SoilSupersedes")
+
+  ecValue            Float? // generic EC as measured (method below) — NEVER interchangeable with ECe
+  ecStatus           String @default("MISSING")
+  ecUnit             String? // dS/m | mS/cm (reported; normalized to dS/m for ecE/ecValue storage)
+  ecMethod           String? // SATURATED_PASTE|RATIO_1_5|RATIO_1_2|RATIO_1_1|OTHER|UNKNOWN
+  extractionRatio    String? // e.g. "1:5" as stated by the lab
+  ecE                Float? // saturated-paste extract EC, normalized to dS/m
+  ecEStatus          String @default("MISSING")
+  ecEUnit            String? // unit as reported by the lab
+  ecESource          String? // MEASURED | DERIVED_FROM_EC
+  ecEDerivationNote  String? // required when DERIVED_FROM_EC (documented method)
+  ph                 Float?
+  phStatus           String @default("MISSING")
+  phMethod           String?
+  organicMatterPct   Float?
+  organicMatterStatus String @default("MISSING")
+  organicMatterUnit  String?
+  textureClass       String?
+  textureStatus      String @default("MISSING")
+  availableN         Float? // as reported, unit below
+  availableNStatus   String @default("MISSING")
+  availableNUnit     String?
+  availableP         Float?
+  availablePStatus   String @default("MISSING")
+  availablePUnit     String? // elemental P or P2O5 as reported by lab — never assumed
+  availableK         Float?
+  availableKStatus   String @default("MISSING")
+  availableKUnit     String? // elemental K or K2O as reported by lab — never assumed
+  nitrogenMethod     String?
+  phosphorusMethod   String?
+  potassiumMethod    String?
+  calcium            Float?
+  calciumStatus      String @default("MISSING")
+  calciumUnit        String?
+  magnesium          Float?
+  magnesiumStatus    String @default("MISSING")
+  magnesiumUnit      String?
+  sodium             Float?
+  sodiumStatus       String @default("MISSING")
+  sodiumUnit         String?
+  chloride           Float?
+  chlorideStatus     String @default("MISSING")
+  chlorideUnit       String?
+  sar                Float?
+  sarStatus          String @default("MISSING")
+  sarSource          String? // LAB | COMPUTED
+  sarFormulaVersion  String?
+  sarInputsJson      String?
+  samplingDepthCm    Float?
+  samplingDepthStatus String @default("MISSING")
+  textureNote        String?
+  notes              String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  attachments LabAttachment[]
+  plans       FertilizationPlan[]
+
+  @@index([plotId, sampledAt])
+}
+
+model WaterAnalysis {
+  id              String   @id @default(cuid())
+  plotId          String
+  plot            Plot     @relation(fields: [plotId], references: [id], onDelete: Restrict)
+  sampledAt       DateTime
+  labName         String?
+  reportRef       String?
+  supersedesId    String?
+  supersedes      WaterAnalysis? @relation("WaterSupersedes", fields: [supersedesId], references: [id])
+  supersededBy    WaterAnalysis[] @relation("WaterSupersedes")
+
+  ecW             Float? // normalized dS/m (mS/cm is numerically identical)
+  ecWStatus       String @default("MISSING")
+  ecWUnit         String? // unit as reported: dS/m | mS/cm
+  ph              Float?
+  phStatus        String @default("MISSING")
+  phMethod        String?
+  sodium          Float?
+  sodiumStatus    String @default("MISSING")
+  sodiumUnit      String?
+  calcium         Float?
+  calciumStatus   String @default("MISSING")
+  calciumUnit     String?
+  magnesium       Float?
+  magnesiumStatus String @default("MISSING")
+  magnesiumUnit   String?
+  chloride        Float?
+  chlorideStatus  String @default("MISSING")
+  chlorideUnit    String?
+  bicarbonate     Float?
+  bicarbonateStatus String @default("MISSING")
+  bicarbonateUnit String?
+  sulfate         Float?
+  sulfateStatus   String @default("MISSING")
+  sulfateUnit     String?
+  sar             Float?
+  sarStatus       String @default("MISSING")
+  sarFormulaVersion String?
+  sarInputsJson   String? // snapshot of ion inputs+units used, or reason not computed
+  sarSource       String?  // LAB | COMPUTED
+  notes           String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  attachments LabAttachment[]
+  plans       FertilizationPlan[]
+
+  @@index([plotId, sampledAt])
+}
+
+model LabAttachment {
+  id               String        @id @default(cuid())
+  soilAnalysisId   String?
+  soilAnalysis     SoilAnalysis? @relation(fields: [soilAnalysisId], references: [id], onDelete: Cascade)
+  waterAnalysisId  String?
+  waterAnalysis    WaterAnalysis? @relation(fields: [waterAnalysisId], references: [id], onDelete: Cascade)
+  uploadedById     String?
+  uploadedBy       User?         @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
+  fileName         String
+  mimeType         String
+  sizeBytes        Int
+  storagePath      String
+  createdAt        DateTime      @default(now())
+
+  @@index([soilAnalysisId])
+  @@index([waterAnalysisId])
+}
+
+model Fertilizer {
+  id                  String    @id @default(cuid())
+  commercialName      String
+  manufacturer        String?
+  category            String    @default("OTHER") // STRAIGHT_N|STRAIGHT_P|STRAIGHT_K|COMPOUND_NPK|ORGANIC|OTHER
+  nPct                Float?
+  p2o5Pct             Float?
+  k2oPct              Float?
+  caPct               Float?
+  mgPct               Float?
+  sPct                Float?
+  micronutrientsNote  String?
+  nutrientForms       String?
+  compositionNote     String?
+  formulation         String?
+  physicalForm        String    @default("UNKNOWN") // SOLID|LIQUID|GRANULAR|POWDER|OTHER|UNKNOWN
+  percentageBasis     String    @default("UNKNOWN") // MASS_PCT | MASS_VOLUME | UNKNOWN (as declared)
+  nGPerL              Float?
+  p2o5GPerL           Float?
+  k2oGPerL            Float?
+  densityValue        Float?
+  densityUnit         String?
+  isActive            Boolean   @default(true)
+  notes               String?
+  solubility          String?
+  applicationMethod   String?
+  sourceDocument      String?
+  verificationStatus  String    @default("UNVERIFIED") // UNVERIFIED|VERIFIED|REJECTED
+  verifiedById        String?
+  verifiedBy          User?     @relation(fields: [verifiedById], references: [id], onDelete: SetNull)
+  verifiedAt          DateTime?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  recommendations PlanRecommendation[]
+  operations      FertilizationOperation[]
+
+  @@index([verificationStatus])
+}
+
+model ScientificReference {
+  id                 String   @id @default(cuid())
+  title              String?
+  citationText       String
+  authors            String?
+  year               Int?
+  publisherOrJournal String?
+  doiOrUrl           String?
+  sourceType         String   @default("INSTITUTION") // PEER_REVIEWED|UNIVERSITY|FAO|ICARDA|INSTITUTION|MANUFACTURER_DOC|EXPERT|BOOK
+  language           String?
+  cropRelevance      String?
+  geoRelevance       String?
+  topics             String?
+  applicabilityNote  String?
+  limitationsNote    String?
+  notes              String?
+  isActive           Boolean  @default(true)
+  verificationStatus String   @default("UNVERIFIED") // UNVERIFIED|VERIFIED_PUBLISHED|LOCALLY_VALIDATED|PROVISIONAL|REJECTED
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  requirements NutrientRequirement[]
+  ruleRefs     RuleReference[]
+}
+
+model NutrientRequirement {
+  id                    String              @id @default(cuid())
+  cropModuleId          String
+  cropModule            CropModule          @relation(fields: [cropModuleId], references: [id], onDelete: Restrict)
+  cultivarId            String?
+  growthStage           String
+  nutrient              String // N|P|P2O5|K|K2O|CA|MG|S
+  minValue              Float?
+  maxValue              Float?
+  unit                  String
+  basis                 String // PER_PALM|PER_HA|...
+  expectedYieldContext  String?
+  referenceId           String?
+  reference             ScientificReference? @relation(fields: [referenceId], references: [id], onDelete: SetNull)
+  verificationStatus    String @default("UNVERIFIED")
+  applicabilityNote     String?
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  @@index([cropModuleId, growthStage, nutrient])
+}
+
+model RecommendationRule {
+  id                String   @id @default(cuid())
+  cropModuleId      String
+  cropModule        CropModule @relation(fields: [cropModuleId], references: [id], onDelete: Restrict)
+  code              String   @unique
+  titleAr           String?
+  titleEn           String?
+  description       String?
+  nutrient          String?
+  growthStage       String?
+  conditionsNote    String?
+  limitationsNote   String?
+  inputVariablesJson String?
+  isActive          Boolean  @default(true)
+  parameter         String // e.g. EC_E
+  operator          String // LT|LTE|GT|GTE|BETWEEN
+  thresholdMin      Float?
+  thresholdMax      Float?
+  unit              String
+  conditionJson     String? // structured applicability (texture, stage, method...)
+  actionType        String // FLAG|INFO|REQUIREMENT|PRODUCT|WARNING
+  verificationStatus String  @default("UNVERIFIED")
+  ruleVersion       Int      @default(1)
+  validFrom         DateTime?
+  validTo           DateTime?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  ruleRefs        RuleReference[]
+  recommendations PlanRecommendation[]
+
+  @@index([cropModuleId])
+}
+
+model RuleReference {
+  id           String              @id @default(cuid())
+  ruleId       String
+  rule         RecommendationRule  @relation(fields: [ruleId], references: [id], onDelete: Cascade)
+  referenceId  String
+  reference    ScientificReference @relation(fields: [referenceId], references: [id], onDelete: Cascade)
+  relevanceNote String?
+
+  @@unique([ruleId, referenceId])
+}
+
+model FertilizationPlan {
+  id                          String        @id @default(cuid())
+  plotId                      String
+  plot                        Plot          @relation(fields: [plotId], references: [id], onDelete: Restrict)
+  cropModuleId                String
+  cropModule                  CropModule    @relation(fields: [cropModuleId], references: [id], onDelete: Restrict)
+  generatedById               String?
+  generatedBy                 User?         @relation(fields: [generatedById], references: [id], onDelete: SetNull)
+  soilAnalysisId              String?
+  soilAnalysis                SoilAnalysis? @relation(fields: [soilAnalysisId], references: [id], onDelete: SetNull)
+  waterAnalysisId             String?
+  waterAnalysis               WaterAnalysis? @relation(fields: [waterAnalysisId], references: [id], onDelete: SetNull)
+  supersedesPlanId            String?
+  supersedes                  FertilizationPlan? @relation("PlanSupersedes", fields: [supersedesPlanId], references: [id])
+  supersededBy                FertilizationPlan[] @relation("PlanSupersedes")
+  generatedAt                 DateTime      @default(now())
+  engineVersion               String
+  ruleSetVersion              String
+  inputSnapshotJson           String // frozen inputs + statuses at generation time
+  completenessLevel          String        @default("LOW") // LOW|MEDIUM|HIGH (data-quality)
+  confidenceLevel             String        @default("LOW") // LOW|MEDIUM|HIGH
+  requiresProfessionalValidation Boolean    @default(false)
+  status                      String        @default("DRAFT") // DRAFT|CONFIRMED|SUPERSEDED
+  createdAt                   DateTime      @default(now())
+  updatedAt                   DateTime      @updatedAt
+
+  recommendations PlanRecommendation[]
+  operations      FertilizationOperation[]
+
+  @@index([plotId, generatedAt])
+}
+
+model PlanRecommendation {
+  id              String            @id @default(cuid())
+  planId          String
+  plan            FertilizationPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+  nutrient        String?
+  nutrientForm    String?
+  fertilizerId    String?
+  fertilizer      Fertilizer?       @relation(fields: [fertilizerId], references: [id], onDelete: SetNull)
+  quantity        Float? // NULL unless verified requirement + verified product exist
+  quantityUnit    String? // KG_PER_PALM|G_PER_PALM|KG_PER_HA|...
+  applicationMethod String?
+  timingNote      String?
+  frequencyNote   String?
+  ruleId          String?
+  rule            RecommendationRule? @relation(fields: [ruleId], references: [id], onDelete: SetNull)
+  explanationAr   String?
+  explanationEn   String?
+  confidenceLevel String            @default("LOW")
+  warningsJson    String?
+  missingInfoJson String?
+  createdAt       DateTime          @default(now())
+
+  operations FertilizationOperation[]
+
+  @@index([planId])
+}
+
+model FertilizationOperation {
+  id             String             @id @default(cuid())
+  planId         String
+  plan           FertilizationPlan  @relation(fields: [planId], references: [id], onDelete: Cascade)
+  recommendationId String?
+  recommendation PlanRecommendation? @relation(fields: [recommendationId], references: [id], onDelete: SetNull)
+  fertilizerId   String?
+  fertilizer     Fertilizer?        @relation(fields: [fertilizerId], references: [id], onDelete: SetNull)
+  executedAt     DateTime
+  quantityApplied Float?
+  quantityUnit   String?
+  method         String?
+  operatorNote   String?
+  createdAt      DateTime           @default(now())
+
+  @@index([planId, executedAt])
+}
+
+model AuditLog {
+  id           String   @id @default(cuid())
+  userId       String?
+  user         User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  action       String
+  entityType   String
+  entityId     String
+  metadataJson String?
+  createdAt    DateTime @default(now())
+
+  @@index([entityType, entityId])
+}
