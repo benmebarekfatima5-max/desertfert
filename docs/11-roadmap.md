@@ -32,7 +32,8 @@ validation analytics. Each is an architecture-compatible follow-on, none
 requires redesign.
 
 **Status — Phase 3a complete and verified (2026-12-24):** git repo initialized
-(no commits yet: no git identity configured on this machine); Next.js 15 +
+(all Phase 3a–3d work was committed and pushed later in one initial commit,
+see "Repository status" below); Next.js 15 +
 TypeScript scaffold; Prisma schema with all 20 Phase-2 entities and initial
 migration `20261224081731_init` applied to local SQLite; auth (register/login/
 logout/me) with bcrypt hashing and DB sessions; `/ar` RTL + `/en` LTR shell;
@@ -46,8 +47,7 @@ palm/group management with ownership isolation (cross-user = 404), safe-deletion
 real dashboard counts. Migrations `20261224082603_phase3b_farm_management` and
 `20261224082622_phase3b_palm_group_notes` applied. Tests: 24/24 unit+service
 (integration, isolated test DB) pass; production build passes; live smoke
-17/17 pass. Git checkpoint commit still pending — no git identity configured
-on this machine; files preserved uncommitted.
+17/17 pass.
 
 **Status — Phase 3c complete and verified (2026-12-24):** soil & water lab
 analyses with per-parameter value/unit/status/method, EC kept distinct from
@@ -57,8 +57,7 @@ distinguished), corrections as superseding historical rows, secure local
 attachments (magic-byte validation, owner-only download), history + two-date
 comparison flagging non-comparable units/methods. Migrations
 `20261224083937_phase3c_lab_analyses`, `20261224084023_phase3c_soil_sar_provenance`.
-Tests: 36/36 pass; build passes; live smoke 21/21 pass. Checkpoint commit
-still pending (no git identity).
+Tests: 36/36 pass; build passes; live smoke 21/21 pass.
 
 **Status — Phase 3d complete (2026-12-24):** admin-verified knowledge base
 (fertilizers, scientific references, agronomic rules) shipped **empty** (no
@@ -77,5 +76,15 @@ admin-only verification actions. First administrator is created by
 registering in the app, then running `node scripts/promote-admin.mjs <email>`
 (see docs/09). Phase 3c audit report: `docs/phase-3c-audit-report.md` (no
 CRITICAL findings). Tests: 61/61 pass (services + domain + page-level ar/en
-tests). Production build passes. Checkpoint commit still pending (no git
-identity).
+tests). Production build passes.
+
+**Repository status (verified 2026-12-24):** branch `main`, single initial
+commit `52c4452` ("Initial commit: DesertFert 360 Phase 3b, 3c and 3d") with
+all Phase 3a–3d files, pushed to `origin`
+(`https://github.com/benmebarekfatima5-max/desertfert.git`). Local `HEAD`,
+`origin/main` and the remote `refs/heads/main` all point to `52c4452`; working
+tree clean. Ignored files are not in the repo: `.env`, `.env.local`,
+`prisma/dev.db`, `uploads/`.
+
+**Not started:** Phase 3e (domain engine). Docs 07/08 were reviewed on
+2026-12-24; implementation waits for explicit owner approval.
